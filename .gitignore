@@ -1,0 +1,17 @@
+# Node/build artifacts
+backend/node_modules/
+backend/dist/
+backend/generated/
+
+# Prisma/sqlite artifacts
+backend/dev.db
+
+# Demo persistence (generated at runtime)
+backend/data/db.json
+
+# Environment variables / secrets
+backend/.env
+
+# Cursor / editor
+.cursor/
+

@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>创爽AI - 极简销售外挂</title>
+  
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- 引入 Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.292.0"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #e8efe9; 
+      -webkit-tap-highlight-color: transparent;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", STHeiti, "Microsoft Yahei", Tahoma, Simsun, sans-serif;
+    }
+    .font-serif-custom {
+      font-family: 'Playfair Display', 'Songti SC', 'Noto Serif SC', STSong, serif;
+    }
+    ::-webkit-scrollbar {
+      width: 0px;
+      background: transparent;
+    }
+    .iphone-frame {
+      box-shadow: 0 0 0 2px #444, 0 0 0 8px #111, 0 30px 60px -10px rgba(0,0,0,0.5);
+    }
+    .fable-card {
+      background-color: #fcfbfa;
+      border: 1px solid #f0eee8;
+    }
+    .fable-card-tint {
+      background-color: #f5efe6;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center py-8">
+  <div id="root"></div>
+
+  <script type="text/babel" data-type="module">
+    import React, { useState, useEffect, useRef } from 'react';
+    import { createRoot } from 'react-dom/client';
+    // 新增引入 LineChart, Newspaper, Landmark 等图标, 以及 Upload, Mic
+    import { Search, Building2, User, FileText, Send, Eye, MessageSquare, Wand2, CheckCircle2, AlertTriangle, Clock, Activity, BarChart3, ChevronRight, CalendarDays, Plus, X, Star, Copy, List, ChevronLeft, Settings, Share, Target, Briefcase, Signal, Wifi, QrCode, CloudSun, LineChart, Newspaper, Landmark, Upload, Mic } from 'lucide-react';
+
+    const getLocalYMD = (dateObj) => {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    const HOLIDAYS_2026 = {
+      '2026-01-01': '元旦', '2026-01-02': '休', '2026-01-03': '休',
+      '2026-02-16': '除夕', '2026-02-17': '春节', '2026-02-18': '初二', '2026-02-19': '初三', '2026-02-20': '初四', '2026-02-21': '初五', '2026-02-22': '初六',
+      '2026-04-04': '休', '2026-04-05': '清明', '2026-04-06': '休',
+      '2026-05-01': '劳动', '2026-05-02': '休', '2026-05-03': '休', '2026-05-04': '休', '2026-05-05': '休',
+      '2026-06-19': '端午', '2026-06-20': '休', '2026-06-21': '休',
+      '2026-09-25': '中秋', '2026-09-26': '休', '2026-09-27': '休',
+      '2026-10-01': '国庆', '2026-10-02': '休', '2026-10-03': '休', '2026-10-04': '休', '2026-10-05': '休', '2026-10-06': '休', '2026-10-07': '休',
+    };
+
+    function SalesMVP() {
+      const [activeTab, setActiveTab] = useState('calendar');
+      const [toast, setToast] = useState(null);
+      const [showLogin, setShowLogin] = useState(false);
+      const [showQRCode, setShowQRCode] = useState(false);
+      const [showNews, setShowNews] = useState(false); // 新增：新闻弹窗状态
+
+      const [token, setToken] = useState(localStorage.getItem('crm_token'));
+      const [me, setMe] = useState(null);
+      const [loginForm, setLoginForm] = useState({ identifier: 'sales_001', password: '123456' });
+
+      const [events, setEvents] = useState([]);
+
+      const apiFetch = async (path, options = {}) => {
+        const headers = { ...(options.headers || {}) };
+        if (token && !headers['Authorization']) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(path, { ...options, headers });
+        if (!res.ok) {
+          let msg = res.statusText || 'Request failed';
+          try {
+            const data = await res.json();
+            msg = data.error || JSON.stringify(data);
+          } catch (e) {}
+          throw new Error(msg);
+        }
+        return res;
+      };
+
+      useEffect(() => {
+        if (!token) { setMe(null); return; }
+        fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` } })
+          .then(async (r) => {
+            if (!r.ok) throw new Error('Unauthorized');
+            return r.json();
+          })
+          .then((data) => setMe(data.user))
+          .catch(() => {
+            localStorage.removeItem('crm_token');
+            setToken(null);
+            setMe(null);
+          });
+      }, [token]);
+
+      const showToast = (message, type = 'success') => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 4000);
+      };
+
+      return (
+        <div className="relative w-[393px] h-[852px] bg-[#fbfaf8] rounded-[3.5rem] iphone-frame overflow-hidden flex flex-col">
+          
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 w-[120px] h-[35px] bg-black rounded-full z-50 flex items-center justify-between px-3">
+             <div className="w-3 h-3 bg-gray-800 rounded-full border border-gray-900 shadow-inner"></div>
+             <div className="w-3 h-3 bg-green-500 rounded-full opacity-20 blur-[2px]"></div>
+          </div>
+
+          <div className="absolute top-0 w-full h-12 flex justify-between items-center px-8 pt-2 z-40 text-black text-xs font-semibold">
+            <span>9:41</span>
+            <div className="flex gap-1 items-center">
+              <Signal size={14} strokeWidth={2.5} />
+              <Wifi size={14} strokeWidth={2.5} />
+              <div className="w-[18px] h-[9px] rounded-[3px] border border-black p-[1px] relative ml-0.5 flex items-center">
+                <div className="w-full h-full bg-black rounded-[1px]"></div>
+                <div className="absolute -right-[2.5px] top-1/2 -translate-y-1/2 w-[1.5px] h-[3px] bg-black rounded-r-sm"></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-16 px-6 pb-2 bg-transparent flex justify-between items-end z-30">
+            <div>
+              <div className="w-12 h-12 bg-green-200 rounded-full mb-3 flex items-center justify-center overflow-hidden">
+                <img src="https://api.dicebear.com/7.x/notionists/svg?seed=Felix&backgroundColor=transparent" alt="头像" className="w-10 h-10 mt-2" />
+              </div>
+            </div>
+            <div className="flex gap-3 mb-2">
+              <button onClick={() => setShowQRCode(true)} className="w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-700 hover:bg-gray-50 transition">
+                <Share size={16} />
+              </button>
+              <button onClick={() => setShowLogin(true)} className="w-9 h-9 rounded-full border border-gray-200 flex items-center justify-center text-gray-700 hover:bg-gray-50 transition">
+                <Settings size={16} />
+              </button>
+            </div>
+          </div>
+          
+          <div className="px-6 mb-4">
+            <h1 className="font-serif-custom text-[2rem] leading-tight text-gray-900">
+              {activeTab === 'calendar' && (
+                <span className="flex items-center justify-between w-full">
+                  <span className="flex items-center gap-3">
+                    <span>张弛</span>
+                    <button 
+                      onClick={() => setShowNews(true)} 
+                      className="flex items-center gap-1 text-[11px] font-sans bg-[#e6efdf] text-[#5e8b31] px-3 py-1.5 rounded-full tracking-wide hover:bg-[#d6e5cc] transition-colors mt-2 border border-[#d6e5cc]/50 shadow-sm"
+                    >
+                      <Newspaper size={14} strokeWidth={2} />
+                      今日新闻
+                    </button>
+                  </span>
+                  <span className="flex items-center text-gray-400 font-sans text-lg font-medium tracking-normal mt-1 flex-shrink-0">
+                    <CloudSun size={24} className="mr-1.5 text-orange-400" strokeWidth={1.5} /> 24°C
+                  </span>
+                </span>
+              )}
+              {activeTab === 'build' && '1秒建档'}
+              {activeTab === 'radar' && '行为雷达'}
+              {activeTab === 'ai' && 'AI 写跟进'}
+              {activeTab === 'report' && '自动日报'}
+            </h1>
+          </div>
+
+          {/* 今日新闻弹窗 */}
+          {showNews && (
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] z-[60] flex items-end justify-center animate-in fade-in">
+              <div className="bg-[#fbfaf8] w-full h-[75%] rounded-t-[2.5rem] shadow-2xl flex flex-col relative animate-in slide-in-from-bottom-full overflow-hidden border-t border-gray-200/50">
+                <div className="w-12 h-1.5 bg-gray-300 rounded-full mx-auto my-3"></div>
+                <button onClick={() => setShowNews(false)} className="absolute top-4 right-5 p-2 text-gray-400 hover:text-black transition-colors z-10"><X size={20} strokeWidth={2} /></button>
+                
+                <div className="flex-1 overflow-y-auto px-6 pb-12 pt-2">
+                  <div className="mb-6 border-b border-gray-200/60 pb-5">
+                    <span className="text-[10px] font-bold text-white uppercase tracking-widest bg-black px-3 py-1.5 rounded-full shadow-sm">今日更新</span>
+                    <h2 className="font-serif-custom text-[22px] text-gray-900 mt-4 leading-tight">行业核心速递</h2>
+                    <p className="text-xs text-gray-500 mt-2">把握最新风向，丰富跟进谈资</p>
+                  </div>
+
+                  <div className="space-y-4">
+                    {[
+                      { tag: "SaaS 出海", title: "中国B2B企业出海白皮书发布，亚太市场成为新引擎", desc: "最新数据显示，2026年Q1国内SaaS企业出海营收同比增长32%，重点聚焦于电商、物流与协同办公领域。" },
+                      { tag: "政策红利", title: "多部委联合发文：进一步加码“人工智能+”中小企业补贴", desc: "针对中小微企业采购AI智能体及SaaS服务，最高可享受采买金额40%的财政补贴，预计下月起全面铺开。" },
+                      { tag: "大厂动态", title: "腾讯与阿里相继宣布旗下大模型全线降价", desc: "API调用成本再次降低，标志着AI应用层的爆发期全面到来，中小企业接入AI门槛逼近历史最低。" },
+                      { tag: "汽车制造", title: "新能源车企竞争加剧，智能化系统成为标配", desc: "头部车企宣布在15万级车型中全系标配高阶智驾，带动了上游软硬件供应商的新一轮扩产潮。" }
+                    ].map((news, i) => (
+                      <div key={i} className="bg-white rounded-[1.5rem] p-4 border border-gray-100 shadow-sm cursor-pointer hover:border-gray-200 transition-colors">
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <div className="w-1.5 h-1.5 rounded-full bg-[#7cb342]"></div>
+                          <span className="text-[10px] text-[#8c7e6c] font-bold tracking-wide uppercase">{news.tag}</span>
+                        </div>
+                        <h3 className="text-[14px] font-bold text-gray-900 mb-2 leading-snug">{news.title}</h3>
+                        <p className="text-[12px] text-gray-500 leading-relaxed">{news.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showLogin && (
+            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-6 animate-in fade-in">
+              <div className="bg-[#fbfaf8] rounded-[2rem] p-8 w-full shadow-2xl relative animate-in zoom-in-95 border border-gray-100">
+                <button onClick={() => setShowLogin(false)} className="absolute top-6 right-6 p-2 text-gray-400 hover:text-black transition-colors"><X size={24} strokeWidth={1.5} /></button>
+                <div className="mb-8">
+                  <h2 className="font-serif-custom text-3xl text-gray-900">销售登录</h2>
+                  <p className="text-gray-500 mt-2 text-sm">欢迎回来，销售代表。</p>
+                </div>
+                <div className="space-y-5">
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="请输入工号或手机号"
+                      className="w-full p-4 border border-gray-200 rounded-full focus:border-black outline-none bg-white transition-all text-sm"
+                      value={loginForm.identifier}
+                      onChange={(e) => setLoginForm({ ...loginForm, identifier: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <input
+                      type="password"
+                      placeholder="密码"
+                      className="w-full p-4 border border-gray-200 rounded-full focus:border-black outline-none bg-white transition-all text-sm"
+                      value={loginForm.password}
+                      onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                    />
+                  </div>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch('/api/auth/login', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(loginForm)
+                        });
+                        if (!res.ok) {
+                          let msg = '登录失败';
+                          try { const data = await res.json(); msg = data.error || msg; } catch (e) {}
+                          throw new Error(msg);
+                        }
+                        const data = await res.json();
+                        localStorage.setItem('crm_token', data.token);
+                        setToken(data.token);
+                        setMe(data.user);
+                        showToast(`登录成功！欢迎回来${data.user.displayName ? '，' + data.user.displayName : '。'}`, 'success');
+                        setShowLogin(false);
+                        setActiveTab('calendar');
+                      } catch (e) {
+                        showToast(e.message || '登录失败', 'error');
+                      }
+                    }}
+                    className="w-full bg-black text-white font-medium py-4 rounded-full active:scale-95 transition-all mt-2 text-sm"
+                  >
+                    登 录
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 名片二维码弹窗 */}
+          {showQRCode && (
+            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-6 animate-in fade-in">
+              <div className="bg-[#fbfaf8] rounded-[2rem] p-8 w-full shadow-2xl relative animate-in zoom-in-95 border border-gray-100 flex flex-col items-center text-center">
+                <button onClick={() => setShowQRCode(false)} className="absolute top-6 right-6 p-2 text-gray-400 hover:text-black transition-colors"><X size={24} strokeWidth={1.5} /></button>
+                
+                <div className="w-16 h-16 bg-green-200 rounded-full mb-3 flex items-center justify-center overflow-hidden shadow-inner mt-2">
+                  <img src="https://api.dicebear.com/7.x/notionists/svg?seed=Felix&backgroundColor=transparent" alt="张弛" className="w-14 h-14 mt-2" />
+                </div>
+                
+                <h2 className="font-serif-custom text-2xl text-gray-900">张弛</h2>
+                <p className="text-gray-500 mt-1 text-sm font-medium tracking-wide">152 0000 1111</p>
+                
+                <div className="mt-8 bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
+                  <QrCode size={160} strokeWidth={1.2} className="text-gray-800" />
+                </div>
+                
+                <p className="text-xs text-gray-400 mt-6 tracking-widest uppercase font-semibold">
+                  扫码添加微信
+                </p>
+              </div>
+            </div>
+          )}
+
+          {toast && (
+            <div className="absolute top-14 left-4 right-4 z-[70] animate-in fade-in slide-in-from-top-4">
+              <div className="bg-black/90 text-white p-4 rounded-2xl shadow-xl flex items-start gap-3 backdrop-blur-md">
+                {toast.type === 'error' && <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />}
+                {toast.type === 'alert' && <Activity className="w-5 h-5 text-orange-400 flex-shrink-0 mt-0.5 animate-pulse" />}
+                {toast.type === 'success' && <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />}
+                <div className="font-medium text-sm leading-relaxed tracking-wide">{toast.message}</div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto pb-24 relative px-6 scroll-smooth">
+            {activeTab === 'calendar' && <FeatureCalendar events={events} setEvents={setEvents} showToast={showToast} token={token} />}
+            {activeTab === 'build' && <FeatureBuild showToast={showToast} token={token} />}
+            {activeTab === 'radar' && <FeatureRadar showToast={showToast} token={token} />}
+            {activeTab === 'ai' && <FeatureAI showToast={showToast} token={token} onAiSync={(newEvent) => setEvents([newEvent, ...events])} />}
+            {activeTab === 'report' && <FeatureReport events={events} showToast={showToast} token={token} />}
+          </div>
+
+          <div className="absolute bottom-0 left-0 right-0 bg-white/90 backdrop-blur-xl border-t border-gray-100 px-6 pb-8 pt-3 z-40">
+            <div className="flex justify-between items-center">
+              <NavItem icon={<CalendarDays size={22} />} label="日历" isActive={activeTab === 'calendar'} onClick={() => setActiveTab('calendar')} />
+              <NavItem icon={<Building2 size={22} />} label="建档" isActive={activeTab === 'build'} onClick={() => setActiveTab('build')} />
+              <NavItem icon={<Activity size={22} />} label="雷达" isActive={activeTab === 'radar'} onClick={() => setActiveTab('radar')} />
+              <NavItem icon={<Wand2 size={22} />} label="AI跟进" isActive={activeTab === 'ai'} onClick={() => setActiveTab('ai')} />
+              <NavItem icon={<BarChart3 size={22} />} label="汇报" isActive={activeTab === 'report'} onClick={() => setActiveTab('report')} />
+            </div>
+          </div>
+          
+          <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-1/3 h-1.5 bg-black rounded-full z-50"></div>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 组件 1：整月日历视图与归集系统
+    // ==========================================
+    function FeatureCalendar({ events, setEvents, showToast, token }) {
+      const [viewTab, setViewTab] = useState('schedule'); 
+
+      const [currentDate, setCurrentDate] = useState(new Date());
+      const [isAdding, setIsAdding] = useState(false);
+      const [showAllEvents, setShowAllEvents] = useState(false);
+      const [selectedDayEvents, setSelectedDayEvents] = useState(null); 
+      
+      const [newForm, setNewForm] = useState({ date: getLocalYMD(new Date()), time: '12:00', customer: '', profile: '', score: 5 });
+
+      const year = currentDate.getFullYear();
+      const month = currentDate.getMonth();
+      const firstDayOfMonth = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const todayStr = getLocalYMD(new Date());
+
+      const days = [];
+      for (let i = 0; i < firstDayOfMonth; i++) days.push(null);
+      for (let i = 1; i <= daysInMonth; i++) days.push(i);
+
+      useEffect(() => {
+        const loadMonthEvents = async () => {
+          if (!token) { setEvents([]); return; }
+          const pad = (n) => String(n).padStart(2, '0');
+          const fromDate = `${year}-${pad(month + 1)}-01`;
+          const toDate = `${year}-${pad(month + 1)}-${daysInMonth}`;
+          try {
+            const res = await fetch(`/api/events?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`, {
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!res.ok) throw new Error('加载日程失败');
+            const data = await res.json();
+            const uiEvents = (data.events || []).map(ev => ({
+              id: ev.id,
+              date: ev.eventDate,
+              time: ev.eventTime,
+              customer: ev.customer,
+              profile: ev.profile,
+              score: ev.score
+            }));
+            setEvents(uiEvents);
+          } catch (e) {
+            showToast(e.message || '加载日程失败', 'error');
+            setEvents([]);
+          }
+        };
+        loadMonthEvents();
+      }, [token, currentDate]);
+
+      const handleAdd = async () => {
+        if (!newForm.customer) { showToast('请输入客户名称。', 'error'); return; }
+        if (!token) { showToast('请先登录。', 'error'); return; }
+        try {
+          const res = await fetch('/api/events', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+              eventDate: newForm.date,
+              eventTime: newForm.time,
+              customer: newForm.customer,
+              profile: newForm.profile,
+              score: Number(newForm.score)
+            })
+          });
+          if (!res.ok) {
+            let msg = '保存失败';
+            try { const data = await res.json(); msg = data.error || msg; } catch (e) {}
+            throw new Error(msg);
+          }
+          const data = await res.json();
+          const ev = data.event;
+          setEvents(prev => [{
+            id: ev.id,
+            date: ev.eventDate,
+            time: ev.eventTime,
+            customer: ev.customer,
+            profile: ev.profile,
+            score: ev.score
+          }, ...prev]);
+          setIsAdding(false);
+          setNewForm({ date: getLocalYMD(new Date()), time: '12:00', customer: '', profile: '', score: 5 });
+          showToast('日程添加成功！', 'success');
+        } catch (e) {
+          showToast(e.message || '保存失败', 'error');
+        }
+      };
+
+      // 模拟的 10 位客户列表数据
+      const clientDemos = [
+        { name: '张明', company: '北京字节跳动科技有限公司', title: '采购总监', color: 'bg-blue-100 text-blue-700' },
+        { name: '王强', company: '腾讯科技（深圳）有限公司', title: '技术VP', color: 'bg-green-100 text-green-700' },
+        { name: '李娜', company: '阿里巴巴网络技术有限公司', title: '运营总监', color: 'bg-orange-100 text-orange-700' },
+        { name: '赵云', company: '百度时代网络技术有限公司', title: 'IT架构师', color: 'bg-purple-100 text-purple-700' },
+        { name: '陈杰', company: '美团点评', title: '供应链主管', color: 'bg-yellow-100 text-yellow-700' },
+        { name: '刘洋', company: '快手科技有限公司', title: '市场部经理', color: 'bg-pink-100 text-pink-700' },
+        { name: '孙雷', company: '京东集团', title: '销售副总裁', color: 'bg-red-100 text-red-700' },
+        { name: '周敏', company: '拼多多', title: '高级采购专员', color: 'bg-indigo-100 text-indigo-700' },
+        { name: '吴健', company: '网易科技有限公司', title: '产品研发总监', color: 'bg-teal-100 text-teal-700' },
+        { name: '郑芳', company: '滴滴出行', title: 'HRBP', color: 'bg-rose-100 text-rose-700' }
+      ];
+
+      // 模拟的 5 位客户跟进复盘数据
+      const reviewDemos = [
+        { 
+          company: '北京字节跳动', contact: '张总', date: '今天上午 10:30', 
+          content: '演示了AI跟进与自动写日报功能，客户对行为雷达的特异功能非常感兴趣，询问了API对接成本。', 
+          difficulty: '预算审批流程较长，需要技术VP级别签字，目前卡在IT安全合规审核环节。', 
+          status: '推进中' 
+        },
+        { 
+          company: '腾讯科技（深圳）', contact: '王总', date: '昨天下午 15:00', 
+          content: '沟通了Q2的SaaS采购计划，初步确定购买高级版套餐，并确定了首批试用账号的名单。', 
+          difficulty: '客户要求提供极其严苛的私有化部署方案，且对聊天记录数据的落地方案有顾虑。', 
+          status: '方案制定' 
+        },
+        { 
+          company: '阿里巴巴网络', contact: '李总', date: '本周一 14:00', 
+          content: '进行了第二轮产品报价确认，同意赠送2个月的试用期作为高层过会的筹码。', 
+          difficulty: '竞品A把价格压得很低，客户目前在两家之间摇摆，试图通过比价让我们让步。', 
+          status: '商务谈判' 
+        },
+        { 
+          company: '百度时代科技', contact: '赵总', date: '上周五 16:30', 
+          content: '给一线销售业务部门做了全员培训演示，反响热烈，一线员工非常渴望使用AI写跟进功能。', 
+          difficulty: '内部决策链条太长，业务部门非常满意但IT采买部门还在评估我们的技术栈。', 
+          status: '高层沟通' 
+        },
+        { 
+          company: '美团点评', contact: '陈总', date: '上周三 11:00', 
+          content: '初次拜访，深入了解了本地生活销售团队每天在企微里拓客和报备的痛点。', 
+          difficulty: '客户目前习惯用一套沉重的自研CRM，替换成本和老员工的学习意愿是最大的阻力。', 
+          status: '初步接触' 
+        }
+      ];
+
+      const EventListRenderer = ({ listData, title, onClose }) => {
+        const sorted = [...listData].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+        return (
+          <div className="absolute inset-0 bg-[#fbfaf8] z-40 flex flex-col animate-in fade-in slide-in-from-bottom-8 rounded-[3.5rem] overflow-hidden">
+            <div className="pt-16 px-6 pb-4 flex justify-between items-center bg-white border-b border-gray-100">
+              <h2 className="text-xl font-serif-custom text-gray-900">{title}</h2>
+              <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100 transition"><X size={20} strokeWidth={1.5} /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5 pb-32">
+              {sorted.length === 0 ? (
+                <div className="text-center text-gray-400 mt-10 text-sm">暂无跟进安排</div>
+              ) : (
+                sorted.map(ev => (
+                  <div key={ev.id} className="fable-card rounded-[1.5rem] p-5 relative">
+                    <div className="flex gap-4">
+                      <div className="w-16 h-20 rounded-lg bg-pink-200 flex flex-col items-center justify-center p-1 text-center shadow-sm flex-shrink-0">
+                        <span className="text-[10px] font-bold leading-tight text-pink-900 opacity-80">{ev.date.substring(5)}</span>
+                        <span className="text-sm font-bold text-pink-900 mt-1">{ev.time}</span>
+                      </div>
+                      <div className="flex-1 pt-1">
+                        <p className="text-xs text-gray-500 mb-1 flex justify-between">
+                          <span>销售负责人: 您</span>
+                          {ev.score === 10 && <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">可推进</span>}
+                        </p>
+                        <h3 className="font-bold text-gray-900 leading-tight text-lg mb-1">{ev.customer}</h3>
+                        <p className="text-xs text-gray-600 line-clamp-2">{ev.profile}</p>
+                        
+                        <div className="mt-4 bg-[#fcfbfa] rounded-2xl border border-gray-100 p-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-6 h-6 rounded bg-gray-100 flex items-center justify-center flex-shrink-0">
+                               <Star size={12} className={ev.score >= 8 ? "text-green-600" : "text-gray-400"} fill={ev.score >= 8 ? "currentColor" : "none"} />
+                            </div>
+                            <div className="flex-1">
+                               <p className="text-[10px] font-semibold text-gray-800 mb-1.5">推进目标</p>
+                               <div className="h-1.5 w-full bg-[#e6efdf] rounded-full overflow-hidden">
+                                  <div className="h-full bg-[#7cb342] rounded-full" style={{ width: `${(ev.score / 10) * 100}%` }}></div>
+                               </div>
+                               <div className="flex justify-between text-[10px] text-gray-500 mt-1.5 font-medium">
+                                 <span className="text-[#7cb342]">{ev.score} 分</span>
+                                 <span>满分 10</span>
+                               </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        );
+      };
+
+      return (
+        <div className="space-y-6">
+          {/* 顶部 Tab 切换 */}
+          <div className="flex gap-4 border-b border-gray-200">
+            <button 
+              onClick={() => setViewTab('schedule')}
+              className={`pb-3 text-sm transition ${viewTab === 'schedule' ? 'border-b-2 border-black font-semibold text-black' : 'font-medium text-gray-400 hover:text-black'}`}
+            >
+              日程安排
+            </button>
+            <button 
+              onClick={() => setViewTab('clients')}
+              className={`pb-3 text-sm transition ${viewTab === 'clients' ? 'border-b-2 border-black font-semibold text-black' : 'font-medium text-gray-400 hover:text-black'}`}
+            >
+              客户列表
+            </button>
+            <button 
+              onClick={() => setViewTab('review')}
+              className={`pb-3 text-sm transition ${viewTab === 'review' ? 'border-b-2 border-black font-semibold text-black' : 'font-medium text-gray-400 hover:text-black'}`}
+            >
+              跟进复盘
+            </button>
+          </div>
+
+          {/* 视图 1：日程安排 (默认) */}
+          {viewTab === 'schedule' && (
+            <div className="animate-in fade-in space-y-6">
+              <div className="flex gap-2">
+                <button onClick={() => setIsAdding(true)} className="border border-gray-300 rounded-full px-5 py-2 text-sm font-medium hover:bg-gray-50 transition">新建日程</button>
+                <button onClick={() => setShowAllEvents(true)} className="border border-gray-300 rounded-full px-5 py-2 text-sm font-medium hover:bg-gray-50 transition flex items-center gap-1">
+                   全部 <span className="text-[10px] bg-gray-100 px-1.5 rounded-full">{events.length}</span>
+                </button>
+              </div>
+
+              <div className="fable-card rounded-[2rem] p-6 shadow-sm">
+                <div className="flex justify-between items-center mb-6">
+                  <span className="font-serif-custom text-xl text-gray-900">{year}年 {month + 1}月</span>
+                  <div className="flex gap-2">
+                    <button onClick={() => setCurrentDate(new Date(year, month - 1, 1))} className="p-1 hover:bg-gray-100 rounded-full"><ChevronLeft size={20} strokeWidth={1.5} className="text-gray-500"/></button>
+                    <button onClick={() => setCurrentDate(new Date(year, month + 1, 1))} className="p-1 hover:bg-gray-100 rounded-full"><ChevronRight size={20} strokeWidth={1.5} className="text-gray-500"/></button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-7 gap-y-5 gap-x-2 text-center">
+                  {['日','一','二','三','四','五','六'].map((d, i) => (
+                    <div key={i} className="text-[10px] font-semibold text-gray-400 tracking-widest">{d}</div>
+                  ))}
+                  
+                  {days.map((d, idx) => {
+                    if (!d) return <div key={`empty-${idx}`}></div>;
+                    const cellDateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                    const dayEvents = events.filter(e => e.date === cellDateStr);
+                    const hasEvent = dayEvents.length > 0;
+                    const isToday = cellDateStr === todayStr;
+
+                    const currentDayOfWeek = new Date(year, month, d).getDay();
+                    const isWeekend = currentDayOfWeek === 0 || currentDayOfWeek === 6;
+                    const holidayName = HOLIDAYS_2026[cellDateStr];
+                    const isRestDay = isWeekend || !!holidayName;
+
+                    let cellClass = "w-8 h-8 mx-auto rounded-full flex flex-col items-center justify-center relative cursor-pointer text-sm font-medium transition-all ";
+                    
+                    if (hasEvent) {
+                      cellClass += "bg-[#7cb342] text-white shadow-md ";
+                    } else if (isRestDay) {
+                      cellClass += "text-blue-500 bg-blue-50/50 ";
+                    } else {
+                      cellClass += "text-gray-800 hover:bg-gray-100 ";
+                    }
+
+                    if (isToday && !hasEvent) cellClass += "border border-gray-300 ";
+
+                    return (
+                      <div key={idx} className="relative h-10 flex flex-col items-center">
+                        <div onClick={() => { if (hasEvent) setSelectedDayEvents({ date: cellDateStr, list: dayEvents }); }} className={cellClass}>
+                          {d}
+                        </div>
+                        {holidayName && !hasEvent && <span className="text-[8px] text-blue-500 font-semibold mt-1 absolute -bottom-2 whitespace-nowrap">{holidayName}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 视图 2：客户列表视图 */}
+          {viewTab === 'clients' && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 pb-10">
+              <p className="text-sm text-gray-500 mb-2">我的全部客户 ({clientDemos.length})</p>
+              <div className="space-y-3">
+                {clientDemos.map((client, idx) => (
+                  <div key={idx} className="fable-card rounded-[1.5rem] p-4 flex items-center gap-4 hover:shadow-sm transition-shadow cursor-pointer">
+                    {/* 采用首字母作为极简头像 */}
+                    <div className={`w-12 h-12 rounded-full ${client.color} flex items-center justify-center font-bold text-lg flex-shrink-0 font-serif-custom`}>
+                      {client.name[0]}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-bold text-gray-900 text-base truncate">{client.name}</h4>
+                      <p className="text-[11px] text-gray-500 truncate mt-1 flex items-center gap-1">
+                        <User size={10} className="text-gray-400" /> {client.title} · {client.company}
+                      </p>
+                    </div>
+                    <button className="p-2 text-gray-400 hover:text-black transition-colors">
+                      <ChevronRight size={18} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 视图 3：跟进复盘视图 */}
+          {viewTab === 'review' && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4 pb-10">
+              <p className="text-sm text-gray-500 mb-2">最近重点推进的 5 位客户：</p>
+              
+              {reviewDemos.map((item, idx) => (
+                <div key={idx} className="fable-card rounded-[1.5rem] p-5 shadow-sm hover:shadow-md transition-shadow">
+                  <div className="flex justify-between items-start mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-[#f5efe6] flex items-center justify-center text-[#8c7e6c]">
+                        <Building2 size={18} />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-gray-900 leading-tight">{item.company}</h3>
+                        <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
+                          <User size={10} /> {item.contact} · {item.date}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] bg-[#e6efdf] text-[#5e8b31] px-2 py-1 rounded-full font-bold whitespace-nowrap">
+                      {item.status}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="bg-white rounded-xl p-3 border border-gray-100">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wide">
+                        <Briefcase size={12} className="text-blue-500" /> 销售动作内容
+                      </div>
+                      <p className="text-sm text-gray-600 leading-relaxed">
+                        {item.content}
+                      </p>
+                    </div>
+
+                    <div className="bg-[#fffcfaf0] rounded-xl p-3 border border-[#fceee6]">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#c75d40] mb-1.5 uppercase tracking-wide">
+                        <AlertTriangle size={12} /> 核心难点与卡点
+                      </div>
+                      <p className="text-sm text-gray-700 leading-relaxed font-medium">
+                        {item.difficulty}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 弹窗部分 */}
+          {isAdding && (
+            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6 animate-in fade-in rounded-[3.5rem]">
+              <div className="bg-white p-6 rounded-[2rem] w-full shadow-xl relative animate-in zoom-in-95">
+                <button onClick={() => setIsAdding(false)} className="absolute top-5 right-5 text-gray-400 hover:text-black"><X size={20} /></button>
+                <h3 className="font-serif-custom text-xl text-gray-900 mb-5">手动记录日程</h3>
+                <div className="space-y-4">
+                  <input type="text" placeholder="客户名称 (如: 王总)" className="w-full p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-black" value={newForm.customer} onChange={e => setNewForm({...newForm, customer: e.target.value})} />
+                  <div className="flex gap-3">
+                    <input type="date" className="w-1/2 p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-black" value={newForm.date} onChange={e => setNewForm({...newForm, date: e.target.value})} />
+                    <input type="time" className="w-1/2 p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-black" value={newForm.time} onChange={e => setNewForm({...newForm, time: e.target.value})} />
+                  </div>
+                  <textarea placeholder="客户画像 (核心痛点、预算等)" className="w-full p-3 border border-gray-200 rounded-xl text-sm outline-none focus:border-black resize-none h-20" value={newForm.profile} onChange={e => setNewForm({...newForm, profile: e.target.value})}></textarea>
+                  <div>
+                    <div className="flex justify-between text-xs text-gray-500 mb-2"><span>进度打分</span><span className="font-bold text-[#7cb342]">{newForm.score}/10</span></div>
+                    <input type="range" min="0" max="10" className="w-full accent-[#7cb342]" value={newForm.score} onChange={e => setNewForm({...newForm, score: parseInt(e.target.value)})} />
+                  </div>
+                  <button onClick={handleAdd} className="w-full bg-black text-white font-medium py-3.5 rounded-full mt-2 text-sm">保存记录</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showAllEvents && <EventListRenderer listData={events} title="所有跟进归集" onClose={() => setShowAllEvents(false)} />}
+          {selectedDayEvents && <EventListRenderer listData={selectedDayEvents.list} title={`${selectedDayEvents.date} 跟进`} onClose={() => setSelectedDayEvents(null)} />}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 组件 2：建档
+    // ==========================================
+    function FeatureBuild({ showToast, token }) {
+      const [search, setSearch] = useState('');
+      const [formData, setFormData] = useState(null);
+      const [leads, setLeads] = useState([]);
+      const [loadingLeads, setLoadingLeads] = useState(false);
+      
+      // 新增：行业透视状态管理
+      const [insightModal, setInsightModal] = useState(null);
+      const [isInsightLoading, setIsInsightLoading] = useState(false);
+
+      // 模拟的 10 条公海公司线索数据
+      const mockLeads = [
+        { name: '北京字节跳动科技有限公司', legalRep: '张一鸣', code: '911100MA00XXXX', region: '北京市 海淀区', shareholders: '字节跳动有限公司 (100%)', followedBy: null },
+        { name: '阿里巴巴网络技术有限公司', legalRep: '戴珊', code: '9133017996XXXX', region: '浙江省 杭州市', shareholders: '淘宝软件有限公司 (100%)', followedBy: '张三', score: 8 },
+        { name: '腾讯科技（深圳）有限公司', legalRep: '马化腾', code: '914403007298XXXX', region: '广东省 深圳市', shareholders: '深圳市腾讯计算机系统 (100%)', followedBy: null },
+        { name: '百度时代网络技术有限公司', legalRep: '崔珊珊', code: '911100008021XXXX', region: '北京市 海淀区', shareholders: '百度控股有限公司 (100%)', followedBy: '李四', score: 6 },
+        { name: '美团点评', legalRep: '王兴', code: '911101085513XXXX', region: '北京市 朝阳区', shareholders: '王兴 (95%), 穆荣均 (5%)', followedBy: null },
+        { name: '京东集团', legalRep: '刘强东', code: '911103027839XXXX', region: '北京市 大兴区', shareholders: '刘强东 (45%), 腾讯控股 (15%)', followedBy: '王五', score: 9 },
+        { name: '拼多多科技有限公司', legalRep: '陈磊', code: '91310000MA1FXXXX', region: '上海市 长宁区', shareholders: '杭州埃米网络科技 (100%)', followedBy: null },
+        { name: '网易（杭州）网络有限公司', legalRep: '丁磊', code: '913301087882XXXX', region: '浙江省 杭州市', shareholders: '丁磊 (99%), 广州网易 (1%)', followedBy: '赵六', score: 5 },
+        { name: '滴滴出行科技有限公司', legalRep: '程维', code: '91110108MA00XXXX', region: '北京市 海淀区', shareholders: '程维 (49%), 软银亚洲 (50%)', followedBy: null },
+        { name: '华为投资控股有限公司', legalRep: '赵明路', code: '914403007452XXXX', region: '广东省 深圳市', shareholders: '工会委员会 (99%), 任正非 (1%)', followedBy: '钱七', score: 7 }
+      ];
+
+      const displayLeads = leads;
+
+      const refreshLeads = async (q = search) => {
+        if (!token) { setLeads([]); return; }
+        setLoadingLeads(true);
+        try {
+          const url = q.trim() ? `/api/leads?search=${encodeURIComponent(q.trim())}` : `/api/leads`;
+          const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+          if (!res.ok) throw new Error('加载线索失败');
+          const data = await res.json();
+          setLeads(data.leads || []);
+        } catch (e) {
+          showToast(e.message || '加载线索失败', 'error');
+          setLeads([]);
+        } finally {
+          setLoadingLeads(false);
+        }
+      };
+
+      useEffect(() => {
+        refreshLeads();
+      }, [token, search]);
+
+      // 触发 AI 行业透视演示逻辑
+      const handleInsightClick = (e, company) => {
+        e.stopPropagation(); // 阻止卡片的点击建档事件
+        setIsInsightLoading(true);
+        setInsightModal({ company });
+        
+        // 模拟 AI 检索分析耗时
+        setTimeout(() => {
+          let industry = "TMT / 科技互联网";
+          let news = ["2026年第一季度行业报告指出，头部企业AI研发投入将追加20%。", "行业协会联合发布最新《企业合规与出海经营指南》。"];
+          let policies = ["发改委：关于进一步优化营商环境、支持民营经济高质量发展的最新通知。", "工信部：加速推进“人工智能+”行动计划的实施细则，鼓励大模型落地。"];
+
+          if (company.name.includes("滴滴")) {
+             industry = "智慧出行 / 自动驾驶";
+             news = ["L4级自动驾驶商业化运营牌照在北上广深等多地同步扩容。", "新能源电池原材料价格本季度出现回落，整车及运营利润空间增大。"];
+             policies = ["交通部颁布《智能网联汽车上路通行管理规定(2026版)》。"];
+          } else if (company.name.includes("阿里") || company.name.includes("拼多多") || company.name.includes("美团") || company.name.includes("京东")) {
+             industry = "数字零售 / 电子商务";
+             news = ["下沉市场消费潜力持续释放，核心电商平台Q3 GMV预计普遍增长15%以上。", "跨境出海业务规模翻倍，成为零售平台新的核心增长极。"];
+             policies = ["商务部《关于促进电商平台规范健康发展及反垄断指导意见(2026修订)》。"];
+          } else if (company.name.includes("华为")) {
+             industry = "半导体 / 硬科技";
+             news = ["国产先进制程芯片量产率突破历史新高，产业链去美化基本完成。", "智能终端全球出货量强势反弹，重归全球前三。"];
+             policies = ["科技部出台《集成电路及核心硬件国产替代重大专项补贴政策》。"];
+          }
+
+          setInsightModal({
+            company,
+            industry,
+            news,
+            policies
+          });
+          setIsInsightLoading(false);
+        }, 1200);
+      };
+
+      return (
+        <div className="space-y-6">
+          {!formData ? (
+            <div className="space-y-6">
+              <div className="relative sticky top-0 z-10 bg-[#fbfaf8] py-2">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" strokeWidth={1.5} />
+                <input type="text" className="w-full pl-12 pr-4 py-4 rounded-full border border-gray-200 bg-white text-sm focus:outline-none focus:border-black transition-colors shadow-sm" placeholder="搜索公司名称..." value={search} onChange={e => setSearch(e.target.value)} />
+              </div>
+              
+              <div className="space-y-3 pb-8">
+                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-widest pl-2 flex items-center gap-1.5">
+                   <Target size={12}/> {search.trim() ? '搜索结果' : `公海推荐线索 (${displayLeads.length})`}
+                </p>
+                
+                {loadingLeads ? (
+                  <div className="text-center text-gray-400 py-10 text-sm">加载中...</div>
+                ) : displayLeads.length > 0 ? displayLeads.map((c, i) => (
+                  <div key={i} className="fable-card rounded-[1.5rem] p-5 hover:shadow-md transition-shadow cursor-pointer relative" onClick={() => c.followedBy ? showToast(`已被销售 [${c.followedBy}] 锁定，禁止抢单`, 'error') : setFormData(c)}>
+                    <div className="flex justify-between items-start mb-4">
+                      <h4 className="font-bold text-gray-900 text-[15px] leading-tight flex-1 pr-4">{c.name}</h4>
+                      {c.followedBy ? (
+                        <div className="flex flex-col items-end flex-shrink-0">
+                           <span className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-bold tracking-wide">已有跟进</span>
+                           <div className="flex items-center gap-0.5 mt-1.5 text-[#7cb342]">
+                             <Star size={12} fill="currentColor" />
+                             <span className="text-[11px] font-bold">{c.score}/10</span>
+                           </div>
+                        </div>
+                      ) : (
+                        <span className="text-[10px] bg-[#e6efdf] text-[#5e8b31] px-2 py-0.5 rounded-full font-bold flex-shrink-0 tracking-wide">可跟进</span>
+                      )}
+                    </div>
+                    
+                    <div className="space-y-2 bg-white rounded-xl p-3 border border-gray-50 mb-3">
+                      <p className="text-[11px] text-gray-600 flex justify-between"><span className="text-gray-400 font-medium">信用代码</span> <span className="font-mono">{c.code}</span></p>
+                      <p className="text-[11px] text-gray-600 flex justify-between"><span className="text-gray-400 font-medium">法定代表人</span> <span>{c.legalRep}</span></p>
+                      <p className="text-[11px] text-gray-600 flex justify-between"><span className="text-gray-400 font-medium flex-shrink-0 mr-4">股东信息</span> <span className="text-right truncate">{c.shareholders}</span></p>
+                    </div>
+
+                    {/* AI 行业透视按钮 */}
+                    <div className="pt-3 border-t border-gray-100/80 flex justify-end">
+                      <button 
+                        onClick={(e) => handleInsightClick(e, c)} 
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#e0d6c8] text-[#8c7e6c] hover:bg-[#f5efe6] transition-colors text-[11px] font-medium tracking-wide"
+                      >
+                        <LineChart size={12} strokeWidth={2} />
+                        行业透视
+                      </button>
+                    </div>
+                  </div>
+                )) : (
+                  <div className="text-center text-gray-400 py-10 text-sm">{!token ? '请先登录查看线索' : '未找到相关公司线索'}</div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="fable-card rounded-[2rem] p-6 animate-in zoom-in-95 shadow-sm">
+              <div className="w-12 h-12 bg-[#f5efe6] rounded-xl mb-4 flex items-center justify-center"><Building2 className="text-[#8c7e6c]" /></div>
+              <h3 className="font-serif-custom text-xl text-gray-900 leading-snug mb-6">{formData.name}</h3>
+              <div className="space-y-4 mb-8">
+                <div><p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-1">法定代表人</p><p className="text-sm font-medium text-gray-800">{formData.legalRep}</p></div>
+                <div><p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-1">统一社会信用代码</p><p className="text-sm font-medium text-gray-800 font-mono">{formData.code}</p></div>
+                <div><p className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-1">核心股东信息</p><p className="text-sm font-medium text-gray-800">{formData.shareholders}</p></div>
+              </div>
+              <div className="flex gap-3">
+                <button onClick={() => setFormData(null)} className="flex-1 py-3.5 rounded-full border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50 transition">返回线索</button>
+                  <button onClick={async () => {
+                    if (!token) { showToast('请先登录。', 'error'); return; }
+                    try {
+                      const res = await fetch(`/api/leads/${formData.id}/claim`, { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
+                      if (!res.ok) {
+                        let msg = '抢单失败';
+                        try { const data = await res.json(); msg = data.error || msg; } catch (e) {}
+                        throw new Error(msg);
+                      }
+                      showToast('建档成功，已分配至您的名下！', 'success');
+                      setFormData(null);
+                      // 刷新线索列表
+                      await refreshLeads();
+                    } catch (e) {
+                      showToast(e.message || '抢单失败', 'error');
+                    }
+                  }} className="flex-1 py-3.5 rounded-full bg-black text-white text-sm font-medium hover:bg-gray-900 transition shadow-md">确认建档</button>
+              </div>
+            </div>
+          )}
+
+          {/* AI 行业透视分析报告弹窗 */}
+          {insightModal && (
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] z-[60] flex items-end justify-center animate-in fade-in">
+              <div className="bg-[#fbfaf8] w-full h-[80%] rounded-t-[2.5rem] shadow-2xl flex flex-col relative animate-in slide-in-from-bottom-full overflow-hidden border-t border-gray-200/50">
+                <div className="w-12 h-1.5 bg-gray-300 rounded-full mx-auto my-3"></div>
+                <button onClick={() => setInsightModal(null)} className="absolute top-4 right-5 p-2 text-gray-400 hover:text-black transition-colors z-10"><X size={20} strokeWidth={2} /></button>
+                
+                {isInsightLoading ? (
+                  <div className="flex-1 flex flex-col items-center justify-center space-y-4 pb-10">
+                    <Wand2 className="w-8 h-8 text-[#7cb342] animate-spin-slow" />
+                    <p className="text-sm font-medium text-gray-500 font-serif-custom">创爽 AI 正在进行全网深度检索...</p>
+                  </div>
+                ) : (
+                  <div className="flex-1 overflow-y-auto px-6 pb-12 pt-2">
+                    <div className="mb-6 border-b border-gray-200/60 pb-5">
+                      <span className="text-[10px] font-bold text-[#8c7e6c] uppercase tracking-widest bg-[#f5efe6] px-2.5 py-1 rounded-full">{insightModal.industry}</span>
+                      <h2 className="font-serif-custom text-2xl text-gray-900 mt-3 leading-tight">{insightModal.company?.name}</h2>
+                      <p className="text-xs text-gray-500 mt-2">智能生成销售话术背书与商业背景参考</p>
+                    </div>
+
+                    <div className="space-y-6">
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 text-[#4a3e3d] font-bold text-sm uppercase tracking-wide">
+                          <Newspaper size={16} className="text-blue-500" /> 最新行业动态
+                        </div>
+                        <div className="bg-white rounded-[1.5rem] p-4 border border-gray-100 shadow-sm space-y-3">
+                          {insightModal.news?.map((n, i) => (
+                            <div key={i} className="flex gap-2.5 items-start">
+                              <div className="w-1.5 h-1.5 rounded-full bg-blue-400 mt-1.5 flex-shrink-0"></div>
+                              <p className="text-[13px] text-gray-700 leading-relaxed font-medium">{n}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2 text-[#4a3e3d] font-bold text-sm uppercase tracking-wide">
+                          <Landmark size={16} className="text-red-500" /> 相关产业政策
+                        </div>
+                        <div className="bg-white rounded-[1.5rem] p-4 border border-gray-100 shadow-sm space-y-3">
+                          {insightModal.policies?.map((p, i) => (
+                            <div key={i} className="flex gap-2.5 items-start">
+                              <div className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 flex-shrink-0"></div>
+                              <p className="text-[13px] text-gray-700 leading-relaxed font-medium">{p}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 组件 3：雷达
+    // ==========================================
+    function FeatureRadar({ showToast, token }) {
+      const [linkGen, setLinkGen] = useState(false);
+      const [status, setStatus] = useState('idle');
+      const [trackingUrl, setTrackingUrl] = useState(null);
+      const [trackingLinkId, setTrackingLinkId] = useState(null);
+
+      const pollRef = useRef(null);
+      const remindedRef = useRef(false);
+
+      const stopPolling = () => {
+        if (pollRef.current) {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+        }
+      };
+
+      useEffect(() => () => stopPolling(), []);
+
+      const generateTrackingLink = async () => {
+        if (!token) { showToast('请先登录。', 'error'); return; }
+        try {
+          const res = await fetch('/api/tracking/links', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ documentName: 'Q3 核心报价单.pdf' })
+          });
+          if (!res.ok) {
+            let msg = '生成失败';
+            try { const data = await res.json(); msg = data.error || msg; } catch (e) {}
+            throw new Error(msg);
+          }
+          const data = await res.json();
+          setTrackingUrl(data.trackingUrl);
+          setTrackingLinkId(data.trackingLinkId);
+          setLinkGen(true);
+          try {
+            await navigator.clipboard.writeText(data.trackingUrl);
+            showToast('链接已复制', 'success');
+          } catch (e) {
+            showToast('链接已生成', 'success');
+          }
+        } catch (e) {
+          showToast(e.message || '生成失败', 'error');
+        }
+      };
+
+      const simulateCustomerClick = () => {
+        if (!trackingUrl || !trackingLinkId || status !== 'idle') return;
+        remindedRef.current = false;
+        stopPolling();
+        setStatus('opening');
+
+        // Open tracking page (customer side).
+        window.open(trackingUrl, '_blank');
+
+        // Poll CRM status until triggered.
+        pollRef.current = setInterval(async () => {
+          try {
+            const res = await fetch(`/api/tracking/status?trackingLinkId=${encodeURIComponent(trackingLinkId)}`, {
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.opened) setStatus((prev) => prev === 'triggered' ? prev : 'reading');
+            if (data.triggered && !remindedRef.current) {
+              remindedRef.current = true;
+              setStatus('triggered');
+              stopPolling();
+              showToast('🚨 强提醒：客户正在查看报价单，已停留 10 秒！', 'alert');
+            }
+          } catch (e) {}
+        }, 1000);
+      };
+
+      return (
+        <div className="space-y-6">
+          <div className="fable-card-tint rounded-[2rem] p-6 relative overflow-hidden border border-[#efe6d5]">
+            <div className="w-12 h-12 bg-white rounded-xl mb-4 flex items-center justify-center shadow-sm"><FileText className="text-[#a89078]" strokeWidth={1.5} /></div>
+            <h2 className="font-serif-custom text-2xl text-[#4a3e3d] mb-2">Q3 核心报价单.pdf</h2>
+            <p className="text-[#8a7e7d] text-sm mb-6">分享后自动追踪客户阅读行为。</p>
+            
+            {!linkGen ? (
+              <button onClick={generateTrackingLink} className="bg-white text-[#4a3e3d] font-medium px-5 py-2.5 rounded-full text-sm shadow-sm border border-white hover:border-[#e0d6c8] transition">生成专属追踪链接</button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 bg-white/50 px-4 py-2 rounded-full text-[#4a3e3d] text-sm font-medium"><CheckCircle2 size={16}/> 链接已生成</span>
+            )}
+          </div>
+
+          {linkGen && (
+            <div className="bg-white rounded-[2rem] p-6 border border-gray-100 shadow-sm animate-in fade-in slide-in-from-bottom-4">
+              <h3 className="font-serif-custom text-lg text-gray-900 mb-4">实时雷达探针</h3>
+              
+              <div className="space-y-4 text-sm font-medium text-gray-600 mb-6">
+                <div className="flex gap-3 items-center"><div className="w-2 h-2 rounded-full bg-gray-300"></div><p>链接已就绪。</p></div>
+                {status !== 'idle' && <div className="flex gap-3 items-center animate-in fade-in"><div className="w-2 h-2 rounded-full bg-blue-400"></div><p>触发 onLoad，客户已打开。</p></div>}
+                {(status === 'reading' || status === 'triggered') && <div className="flex gap-3 items-center animate-in fade-in"><div className="w-2 h-2 rounded-full bg-purple-400"></div><p>setInterval 计时中...</p></div>}
+                {status === 'triggered' && <div className="flex gap-3 items-center animate-in fade-in"><div className="w-2 h-2 rounded-full bg-[#7cb342] animate-pulse"></div><p className="text-[#7cb342]">满足条件：已推送强提醒。</p></div>}
+              </div>
+
+              <button onClick={simulateCustomerClick} disabled={status !== 'idle'} className={`w-full py-3.5 rounded-full font-medium text-sm transition ${status === 'idle' ? 'bg-black text-white hover:bg-gray-800' : 'bg-gray-100 text-gray-400'}`}>
+                 {status === 'idle' ? '模拟客户点击' : '追踪中...'}
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 组件 4：AI 写跟进
+    // ==========================================
+    function FeatureAI({ showToast, token, onAiSync }) {
+      const [text, setText] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [result, setResult] = useState(null);
+      const fileInputRef = useRef(null);
+      
+      const demoChat = `王总: 上午发我的那个演示看了，系统不错。这玩意儿学习成本高不高？\n我: 王总您放心，我们主打的就是“极简”，几乎0培训。\n王总: 那就行。我们预算最多只能批8万。\n我: 没问题，8万我给您申请个套餐。\n王总: 好，那你下周三上午带上合同，来我办公室当面碰一下吧。\n我: 好的王总，下周三上午准时到！`;
+
+      const handleExtract = async () => {
+        if (!text) { showToast('请先粘贴聊天记录或上传文件', 'error'); return; }
+        if (!token) { showToast('请先登录。', 'error'); return; }
+        setLoading(true);
+        try {
+          const res = await fetch('/api/ai/extract', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ text })
+          });
+          if (!res.ok) {
+            let msg = 'AI 提取失败';
+            try { const data = await res.json(); msg = data.error || msg; } catch (e) {}
+            throw new Error(msg);
+          }
+          const data = await res.json();
+          const extraction = data.extraction || {};
+          const createdEvent = data.createdEvent || null;
+          setResult({
+            budget: extraction.budget || '',
+            painPoints: extraction.painPoints || '',
+            nextStep: extraction.nextStep || ''
+          });
+          if (onAiSync && createdEvent) {
+            onAiSync({
+              id: createdEvent.id,
+              date: createdEvent.eventDate,
+              time: createdEvent.eventTime,
+              customer: createdEvent.customer,
+              profile: createdEvent.profile,
+              score: createdEvent.score
+            });
+          }
+          showToast('提取成功，已同步至日历。', 'success');
+        } catch (e) {
+          showToast(e.message || 'AI 提取失败', 'error');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const handleUploadClick = () => {
+        fileInputRef.current?.click();
+      };
+
+      const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        setLoading(true);
+        showToast(`正在识别音视频文件: ${file.name}...`, 'success');
+        
+        // 模拟 AI 语音/视频转文字的耗时过程
+        setTimeout(() => {
+          setText(`【系统已将会谈录音智能转写为文本】\n王总: 你们这个AI写跟进的功能确实挺省事，平时销售开完会整理纪要太痛苦了，效率极低。\n我: 是的王总，可以直接在手机传录音或者视频，系统自动提炼核心点。您觉得预算方面我们怎么定？\n王总: 如果你们这个方案能在下周跑通，我可以批10万的测试预算先用着。\n我: 没问题王总，那我们下周一给您发正式部署方案！`);
+          setLoading(false);
+          showToast('会谈转写完成，请点击提取核心要素。', 'success');
+          
+          // 清空 input 允许重复上传同一文件演示
+          e.target.value = '';
+        }, 2000);
+      };
+
+      return (
+        <div className="space-y-6 flex flex-col h-full">
+          {!result ? (
+            <div className="flex flex-col flex-1 gap-4">
+              <div className="relative flex-1 min-h-[200px]">
+                <textarea className="absolute inset-0 w-full h-full p-5 bg-white rounded-[2rem] border border-gray-100 shadow-sm focus:border-black outline-none text-sm text-gray-700 resize-none font-medium leading-relaxed pb-16" placeholder="在此粘贴微信聊天记录..." value={text} onChange={e => setText(e.target.value)}></textarea>
+                
+                <div className="absolute bottom-4 right-4 flex gap-2">
+                  <input type="file" accept="audio/*,video/*" className="hidden" ref={fileInputRef} onChange={handleFileChange} />
+                  <button onClick={handleUploadClick} className="flex items-center text-[10px] font-bold bg-blue-50 text-blue-600 px-3 py-1.5 rounded-full hover:bg-blue-100 transition shadow-sm">
+                    <Mic size={12} className="mr-1" /> 会谈上传
+                  </button>
+                  <button onClick={() => setText(demoChat)} className="text-[10px] font-bold bg-gray-100 px-3 py-1.5 rounded-full hover:bg-gray-200 text-gray-600 shadow-sm">填入演示</button>
+                </div>
+              </div>
+              <button onClick={handleExtract} disabled={loading || !text} className={`py-4 rounded-full font-medium text-sm transition flex justify-center items-center gap-2 ${loading || !text ? 'bg-gray-100 text-gray-400' : 'bg-[#7cb342] text-white shadow-md'}`}>
+                {loading ? <Wand2 className="animate-spin w-4 h-4"/> : <Wand2 className="w-4 h-4"/>} 
+                {loading ? 'AI 处理中...' : 'AI 提取并保存'}
+              </button>
+            </div>
+          ) : (
+            <div className="animate-in fade-in slide-in-from-bottom-4 space-y-4">
+              <div className="fable-card rounded-[2rem] p-6">
+                <div className="flex items-center gap-2 text-[#7cb342] mb-6 font-semibold"><CheckCircle2 size={18}/> 已同步至日历</div>
+                <div className="space-y-5">
+                  <div><p className="text-[10px] uppercase text-gray-400 font-bold tracking-wider mb-1">预算</p><p className="text-sm font-medium">{result.budget}</p></div>
+                  <div><p className="text-[10px] uppercase text-gray-400 font-bold tracking-wider mb-1">核心痛点</p><p className="text-sm font-medium">{result.painPoints}</p></div>
+                  <div><p className="text-[10px] uppercase text-gray-400 font-bold tracking-wider mb-1">下一步动作</p><p className="text-sm font-medium">{result.nextStep}</p></div>
+                </div>
+              </div>
+              <button onClick={() => {setResult(null); setText('');}} className="w-full py-4 rounded-full border border-gray-200 text-sm font-medium hover:bg-white transition">记录下一条</button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 组件 5：汇报
+    // ==========================================
+    function FeatureReport({ events, showToast, token }) {
+      const todayYMD = getLocalYMD(new Date());
+      const highs = events.filter(e => e.score >= 8);
+      const fallbackReportStr = `【销售工作日报 - ${new Date().toLocaleDateString('zh-CN')}】\n\n总计跟进客户：${events.length} 家\n高意向推进(≥8分)：${highs.length} 家\n\n重点客户详情：\n${highs.map(h => `- ${h.customer}：${h.profile}`).join('\n')}`;
+
+      const [reportText, setReportText] = useState(fallbackReportStr);
+
+      useEffect(() => {
+        setReportText(fallbackReportStr);
+        if (!token) return;
+        fetch(`/api/reports/daily?date=${encodeURIComponent(todayYMD)}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        })
+          .then(async (r) => {
+            if (!r.ok) throw new Error('日报生成失败');
+            return r.json();
+          })
+          .then((data) => setReportText(data.report || fallbackReportStr))
+          .catch(() => setReportText(fallbackReportStr));
+      }, [token, todayYMD, events]);
+
+      return (
+        <div className="space-y-6 flex flex-col h-full">
+          <div className="fable-card flex-1 rounded-[2rem] p-6 flex flex-col relative overflow-hidden">
+            <BarChart3 className="absolute top-4 right-4 text-gray-100 w-24 h-24 transform rotate-12" />
+            <h3 className="font-serif-custom text-xl text-gray-900 mb-4 relative z-10">一键生成日报</h3>
+            <textarea readOnly className="w-full flex-1 bg-transparent text-sm text-gray-600 outline-none resize-none leading-relaxed relative z-10 font-medium" value={reportText} />
+          </div>
+          <button onClick={() => { navigator.clipboard.writeText(reportText); showToast('已复制到剪贴板！', 'success'); }} className="w-full bg-black text-white font-medium py-4 rounded-full shadow-md active:scale-95 transition text-sm flex justify-center items-center gap-2">
+            <Copy size={16} /> 复制并发送至微信
+          </button>
+        </div>
+      );
+    }
+
+    // ==========================================
+    // 底部 Nav Item
+    // ==========================================
+    function NavItem({ icon, label, isActive, onClick }) {
+      return (
+        <button onClick={onClick} className={`flex flex-col items-center justify-center w-14 gap-1.5 transition-colors relative group`}>
+          <div className={`transition-all duration-300 ${isActive ? 'text-black transform -translate-y-0.5' : 'text-gray-400 group-hover:text-gray-600'}`}>
+            {React.cloneElement(icon, { strokeWidth: isActive ? 2.5 : 1.5 })}
+          </div>
+          <span className={`text-[10px] transition-all duration-300 ${isActive ? 'font-bold text-black' : 'font-medium text-gray-400'}`}>{label}</span>
+          
+          <div className={`absolute -bottom-2 w-1 h-1 rounded-full bg-black transition-all duration-300 ${isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-0'}`}></div>
+        </button>
+      );
+    }
+
+    const root = createRoot(document.getElementById('root'));
+    root.render(<SalesMVP />);
+  </script>
+</body>
+</html>
